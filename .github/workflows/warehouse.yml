@@ -1,5 +1,8 @@
 name: UK Warehouse Radar
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/warehouse.yml']
   workflow_dispatch:
     inputs:
       mode:
@@ -17,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   scan:
-    if: github.event_name == 'workflow_dispatch' || vars.JOBS_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' || vars.JOBS_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:

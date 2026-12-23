@@ -22,7 +22,7 @@ ROLES = r"warehouse|warehousing|picker|pickers|packer|packers|packing|picking|so
 EXCLUDE = r"manager|supervisor|leader|driver|courier|engineer|analyst|data|admin|administrator|technician|trainer|coordinator|apprentice|sales|software|developer|planner|director|amazon"
 BOARDS = {"DPD":"DPDGroupUK1", "Culina":"CulinaGroup1", "Sysco":"SyscoGB"}
 MAPS = {
-    "Angard":["https://www.angardstaffing.co.uk/sitemaps-1-section-jobs-1-sitemap-p%d.xml" % i for i in range(1,5)],
+    "Angard":[],
     "GXO":["https://jobs.gxo.com/sitemap.xml"],
     "Royal Mail":["https://careers.royalmailgroup.com/gb/en/sitemap%d.xml" % i for i in (1,2)],
     "Lidl":["https://careers.lidl.co.uk/sitemap-jobs.xml"],
@@ -170,9 +170,16 @@ def board(name):
 
 def sitemap(name):
     jobs={}
-    for root in MAPS[name]:
+    roots=MAPS[name]
+    if name=="Angard":
+        index=ET.fromstring(get("https://www.angardstaffing.co.uk/sitemap.xml"))
+        roots=[n.text for n in index.findall(".//{*}loc")
+               if re.fullmatch(r"https://www\.angardstaffing\.co\.uk/sitemaps-\d+-section-jobs-\d+-sitemap(?:-p\d+)?\.xml",n.text or "")]
+        if not roots:raise ValueError("missing Angard jobs sitemap")
+    entries=0
+    for root in roots:
         locs=ET.fromstring(get(root)).findall(".//{*}loc")
-        if not locs:raise ValueError("empty map")
+        entries+=len(locs)
         for node in locs:
             u=url.urljoin(root,node.text)
             parts=url.urlsplit(u)
@@ -185,6 +192,7 @@ def sitemap(name):
                 place=re.search(r"\b(?:"+PLACES+r")\b",title,re.I)
                 key=hashlib.sha256(u.encode()).hexdigest()[:18]
                 jobs[key]=Job(key,title,(place[0] if place else "Check postcode")+" · listing to verify",u,detail=u)
+    if not entries:raise ValueError("empty map")
     return list(jobs.values())
 
 def staffline(name):

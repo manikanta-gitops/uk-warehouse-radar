@@ -125,3 +125,14 @@ class Availability(unittest.TestCase):
     def test_status(self):
         with patch("radar.get",return_value='{"status":"FILLED"}'):
             self.assertEqual(r.detail("DPD",r.Job("a","Warehouse","Rugby","",detail="x")),(None,0))
+
+class SitemapChecks(unittest.TestCase):
+    @patch("radar.get")
+    def test_angard_empty_tail(self,get):
+        base="https://www.angardstaffing.co.uk/"
+        index="<sitemapindex>"+"".join(f"<sitemap><loc>{base}sitemaps-1-section-jobs-1-sitemap-p{i}.xml</loc></sitemap>" for i in [1,2])+"</sitemapindex>"
+        get.side_effect=[index,f"<urlset><url><loc>{base}jobs/mail-sorter-leicester</loc></url></urlset>","<urlset/>"]
+        self.assertEqual(len(r.sitemap("Angard")),1)
+    @patch("radar.get",return_value="<sitemapindex/>")
+    def test_missing_index(self,get):
+        with self.assertRaises(ValueError):r.sitemap("Angard")
