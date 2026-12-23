@@ -136,3 +136,24 @@ class SitemapChecks(unittest.TestCase):
     @patch("radar.get",return_value="<sitemapindex/>")
     def test_missing_index(self,get):
         with self.assertRaises(ValueError):r.sitemap("Angard")
+
+class AgencyTests(unittest.TestCase):
+    def test_cards(self):
+        for name,html in {
+            "Siamo":'<li class="job_listing active"><a href="https://jobs.siamogroup.com/jobs/a/"><h3>Packer</h3>Location:</span> Coventry<time datetime="2026-12-22">',
+            "The Best Connection":'<div class="card job-card"><a href="https://thebestconnection.co.uk/jobs/a/"><h3>Packer</h3><i class="fa-location-dot"></i>Coventry</p>',
+            "Blue Arrow":'<h5 class="xs-heading"><a href="/job/a/">Packer</a></h5> Coventry</ul>',
+            "Pertemps":'<a href="/job/123/Packer-in-Coventry">'
+        }.items():
+            with self.subTest(name=name):
+                row,=r.agency_cards(name,"Leicester",html)
+                self.assertEqual(row[:2],("Packer","Coventry"))
+    @patch("radar.get",return_value='<a href="/job/123/Warehouse-Operative-in-London">')
+    def test_remote_town(self,get):
+        self.assertEqual(r.agency("Pertemps"),[])
+    @patch("radar.get",return_value='<html>Search</html>')
+    def test_missing_cards(self,get):
+        with self.assertRaises(ValueError):r.agency("Blue Arrow")
+    def test_dates(self):
+        self.assertEqual(r.publication("2026/12/22"),r.publication("2026-12-22"))
+        self.assertEqual(r.published_on_page('itemprop="datePosted" content="Tue Dec 22 00:00:00 UTC 2026"'),"2026-12-22")

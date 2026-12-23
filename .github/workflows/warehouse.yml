@@ -20,6 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   scan:
+    name: Scan warehouse feeds and report coverage
     if: github.event_name == 'workflow_dispatch' || vars.JOBS_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 12

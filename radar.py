@@ -17,12 +17,14 @@ import xml.etree.ElementTree as ET
 from base64 import b64encode
 from zoneinfo import ZoneInfo
 
-PLACES = "Leicester|Leicestershire|Glenfield|Enderby|Braunstone|Fosse Park|Coalville|Bardon|Kegworth|Castle Donington|East Midlands Airport|Hinckley|Burbage|Lutterworth|Magna Park|Coventry|Rugby|Nuneaton|Atherstone|Bedworth|Narborough|Daventry|Crick|DIRFT|Wigston|Desford|Hinckley Park|Syston"
-ROLES = r"warehouse|warehousing|picker|pickers|packer|packers|packing|picking|sorters?|sortation|parcel handler|mail processing|fulfil+ment associate|stock replenishment|stock assistant|production operatives?|loading operatives?|distribution operatives?|goods in|parcel sorters?|handlers?|sorting operatives?"
+PLACES = "Leicester|Leicestershire|Glenfield|Enderby|Braunstone|Fosse Park|Coalville|Bardon|Kegworth|Castle Donington|East Midlands Airport|Hinckley|Burbage|Lutterworth|Magna Park|Coventry|Rugby|Nuneaton|Atherstone|Bedworth|Narborough|Daventry|Crick|DIRFT|Wigston|Desford|Loughborough|Measham|Dordon|Long Eaton|Market Harborough|Coleshill|Hinckley Park|Syston"
+ROLES = r"loaders?|unloaders?|loading role|assembly operatives?|stores operatives?|goods out|despatch operatives?|dispatch operatives?|parcel processors?|warehouse|warehousing|picker|pickers|packer|packers|packing|picking|sorters?|sortation|parcel handler|mail processing|fulfil+ment associate|stock replenishment|stock assistant|production operatives?|loading operatives?|distribution operatives?|goods in|parcel sorters?|handlers?|sorting operatives?"
 EXCLUDE = r"manager|supervisor|leader|driver|courier|engineer|analyst|data|admin|administrator|technician|trainer|coordinator|apprentice|sales|software|developer|planner|director|amazon"
-BOARDS = {"DPD":"DPDGroupUK1", "Culina":"CulinaGroup1", "Sysco":"SyscoGB"}
+BOARDS = {"Frasers Group":"FrasersGroup", "DPD":"DPDGroupUK1", "Culina":"CulinaGroup1", "Sysco":"SyscoGB"}
 MAPS = {
     "Angard":[],
+    "Accept Recruitment":["https://www.acceptrec.co.uk/sitemap.xml"],
+    "Essential Recruitment":["https://www.essentialrecruitment.co.uk/vacancies-sitemap.xml"],
     "GXO":["https://jobs.gxo.com/sitemap.xml"],
     "Royal Mail":["https://careers.royalmailgroup.com/gb/en/sitemap%d.xml" % i for i in (1,2)],
     "Lidl":["https://careers.lidl.co.uk/sitemap-jobs.xml"],
@@ -41,6 +43,9 @@ def utcnow():
 def publication(raw):
     """Keep day precision separate from an absolute time."""
     raw = str(raw or "").strip()
+    if re.fullmatch(r"\d{4}/\d{1,2}/\d{1,2}",raw):
+        try:return dt.datetime.strptime(raw,"%Y/%m/%d").date()
+        except ValueError:return None
     try:
         if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", raw):
             return dt.datetime.strptime(raw, "%d/%m/%Y").date()
@@ -78,6 +83,10 @@ def published_on_page(raw):
     for match in re.finditer(r'"datePosted"\s*:\s*"([^"]{1,45})"', raw, re.I):
         if publication(match[1]) is not None:
             return match[1]
+    meta=re.search(r'itemprop="datePosted"[^>]*content="([^"]+)"',raw,re.I)
+    if meta:
+        try:return dt.datetime.strptime(meta[1],"%a %b %d %H:%M:%S UTC %Y").date().isoformat()
+        except ValueError:pass
     return ""
 
 def clean(x):
@@ -185,7 +194,7 @@ def sitemap(name):
             parts=url.urlsplit(u)
             if parts.scheme!="https" or parts.netloc!=url.urlsplit(root).netloc:continue
             path=parts.path
-            if not re.search("/jobs?/",path):continue
+            if not re.search("/(?:jobs?|vacancies)/",path):continue
             slug=max(path.strip("/").split("/"),key=lambda p:p.count("-"))
             title=re.sub(r"[-_]+"," ",url.unquote(slug))
             if matches(title,title):
@@ -195,12 +204,86 @@ def sitemap(name):
     if not entries:raise ValueError("empty map")
     return list(jobs.values())
 
+AGENCIES = {
+    "The Best Connection": "https://thebestconnection.co.uk/jobs/?location={city}",
+    "Pertemps": "https://www.pertemps.co.uk/jobs/warehouse-operative-jobs-in-{lower}/",
+    "Blue Arrow": "https://www.bluearrow.co.uk/jobs/?location={city}",
+    "Siamo": "https://www.siamogroup.com/jobs/",
+}
+LOCATIONS = ["Leicester","Coventry","Rugby","Hinckley"]
+class Leads(list):
+    """A source may have valid matches even when one city page fails."""
+    errors=0
+
+def city_pages(name, template, cities):
+    pages=Leads()
+    for city in cities:
+        try:
+            raw=get(template.format(city=city,lower=city.lower()))
+            pages.append((city,raw))
+        except Exception:
+            pages.errors+=1
+            print(f"{name}: could not load {city} search",flush=True)
+    if not pages:raise ValueError("no search pages")
+    return pages
+
+def agency_cards(name,city,raw):
+    if name=="The Best Connection":
+        for card in raw.split('class="card job-card')[1:]:
+            link=re.search(r'href="(https://thebestconnection\.co\.uk/jobs/[^"?#]+/)"',card)
+            title=re.search(r'<h3[^>]*>(.*?)</h3>',card,re.S)
+            town=re.search(r'fa-location-dot[^>]*></i>(.*?)</p>',card,re.S)
+            if title and town and link:
+                yield clean(title[1]),clean(town[1]),link[1],""
+    elif name=="Siamo":
+        for card in raw.split('<li class="job_listing ')[1:]:
+            link=re.search(r'href="(https://jobs\.siamogroup\.com/jobs/[^"?#]+/)"',card)
+            title=re.search(r'<h3[^>]*>(.*?)</h3>',card,re.S)
+            town=re.search(r'Location:</span>([^<]+)',card)
+            date=re.search(r'<time datetime="([0-9-]+)"',card)
+            if link and town and title:
+                yield clean(title[1]),clean(town[1]),link[1],date[1] if date else ""
+    elif name=="Pertemps":
+        for path in re.findall(r'href="(/job/[\w-]+/[^"?#]+)"',raw):
+            title,sep,town=path.rsplit("/",1)[-1].partition("-in-")
+            if sep:
+                yield title.replace("-"," ").removesuffix(" job"),town.replace("-"," "),"https://www.pertemps.co.uk"+path,""
+    elif name=="Blue Arrow":
+        for card in raw.split('class="xs-heading">')[1:]:
+            link=re.search(r'<a href="(/job/[^"?#]+/)">([^<]+)</a>',card)
+            if link:
+                address=clean(card.split("</ul>")[0])
+                town=re.search(r"\b(?:"+PLACES+r")\b",address,re.I)
+                yield clean(link[2]),town[0] if town else city+" search · verify worksite","https://www.bluearrow.co.uk"+link[1],""
+
+def agency(name):
+    pages=city_pages(name,AGENCIES[name],["UK"] if name=="Siamo" else LOCATIONS)
+    found={}
+    parsed=0
+    for city,raw in pages:
+        cards=list(agency_cards(name,city,raw))
+        if not cards and not re.search(r"no (?:matching )?(jobs|results|vacancies)|0 jobs found",clean(raw),re.I):
+            pages.errors+=1
+            continue
+        parsed+=1
+        for title,place,u,stamp in cards:
+            if matches(title,place):
+                key=hashlib.sha256(u.encode()).hexdigest()[:18]
+                found[key]=Job(key,title,place,u,detail=u,posted=stamp)
+    if not parsed:raise ValueError("job cards not recognised")
+    rows=Leads(found.values())
+    rows.errors=pages.errors
+    return rows
+
 def staffline(name):
     jobs={}
-    for city in ["Leicester","Coventry","Rugby","Coalville"]:
-        raw=get("https://www.staffline.co.uk/jobs?location="+city)
+    pages=city_pages(name,"https://www.staffline.co.uk/jobs?location={city}",
+                     LOCATIONS+["Coalville","Lutterworth","Nuneaton","Daventry"])
+    for city,raw in pages:
         cards=re.split(r'href="/job/(\d+)">',raw)
-        if len(cards)<3 and "No jobs" not in raw and "0 jobs" not in raw:raise ValueError("Staffline layout changed")
+        if len(cards)<3 and "No jobs" not in raw and "0 jobs" not in raw:
+            pages.errors+=1
+            continue
         for key,card in zip(cards[1::2],cards[2::2]):
             title=clean(card.split("</a>")[0])
             body=clean(card.split('href="/job/'+key+'/apply')[0])[:1200]
@@ -208,7 +291,9 @@ def staffline(name):
             if matches(title,city):
                 u="https://www.staffline.co.uk/job/"+key
                 jobs.setdefault(key,Job(key,title,city+" search · verify worksite",u,detail=u).enrich(body))
-    return list(jobs.values())
+    rows=Leads(jobs.values())
+    rows.errors=pages.errors
+    return rows
 
 def broker(name):
     jobs={}
@@ -233,7 +318,7 @@ def broker(name):
     return list(jobs.values())
 
 def sources():
-    src={**dict.fromkeys(BOARDS,board),**dict.fromkeys(MAPS,sitemap),"Staffline":staffline}
+    src={**dict.fromkeys(AGENCIES,agency),**dict.fromkeys(BOARDS,board),**dict.fromkeys(MAPS,sitemap),"Staffline":staffline}
     if os.getenv("REED_API_KEY"):src["Reed"]=broker
     if os.getenv("ADZUNA_APP_ID") and os.getenv("ADZUNA_APP_KEY"):src["Adzuna"]=broker
     return src
@@ -272,7 +357,14 @@ def detail(name,j):
             sections=payload["jobAd"]["sections"]
             raw=" ".join((sections.get(k) or {}).get("text","") for k in ("jobDescription","companyDescription","additionalInformation"))
         else:
+            # Directory redirects must not inherit the timestamp of a different job.
+            if name in AGENCIES and not re.search(r'"@type"\s*:\s*"JobPosting"',raw,re.I):
+                return None,1
             j.posted=published_on_page(raw) or j.posted
+            if name in AGENCIES:
+                town=re.search(r'"addressLocality"\s*:\s*"([^"]+)"',raw)
+                if "search ·" in j.place and (not town or not local(town[1])):return None,1
+                if town and local(town[1]):j.place=clean(town[1])
             expiry=re.search(r'"validThrough"\s*:\s*"([^"]{1,45})',raw)
             if expiry and expired(expiry[1],utcnow()):
                 return None,0
@@ -296,7 +388,13 @@ def scan(name,fn):
     with cf.ThreadPoolExecutor(2) as pool:
         results=list(pool.map(lambda j: detail(name,j),jobs))
     now=utcnow()
-    return [j for j,_ in results if j and within_week(j.posted,now)],sum(e for _,e in results)
+    kept=Leads(j for j,_ in results if j and within_week(j.posted,now))
+    kept.errors=getattr(jobs,"errors",0)
+    kept.raw=len(jobs)
+    kept.undated=sum(bool(j and not publication(j.posted)) for j,_ in results)
+    kept.filtered=sum(bool(j and publication(j.posted) and not within_week(j.posted,now)) for j,_ in results)
+    kept.closed=sum(j is None and not e for j,e in results)
+    return kept,sum(e for _,e in results)
 
 def digest(j):
     return hashlib.sha256(json.dumps([j.title,j.place,j.kind,j.pay,j.hours,j.revision],ensure_ascii=False).encode()).hexdigest()[:20]
@@ -332,6 +430,8 @@ def main(mode):
         return 1
     state=json.loads(ROOT.read_text()) if ROOT.exists() else {}
     stats=[]; report=[]; pending=[]; failures=0
+    for opt in ("Reed","Adzuna"):
+        if opt not in sources():stats.append(opt+" — disabled, credentials missing")
     def save():
         if live:
             tmp=ROOT.with_suffix(".tmp")
@@ -359,6 +459,7 @@ def main(mode):
             events=[]
             update(planned,jobs,lambda j,e:events.append((j,e)),not errs,name in BOARDS)
             # Do not acknowledge queued notifications until Telegram accepts them.
+            before=len(pending)
             for j,event in events:
                 if not freshness(j,utcnow())[2]:
                     planned.pop(j.key,None)
@@ -369,7 +470,8 @@ def main(mode):
                     planned[j.key]=cache["jobs"][j.key]
             cache["jobs"]=planned
             report.extend((name,j) for j in jobs)
-            stats.append(f"{name} — {len(jobs)} matches"+(f", {errs} incomplete details" if errs else ""))
+            fresh=sum(freshness(j,utcnow())[2] for j in jobs)
+            stats.append(f"{name} — {jobs.raw} candidates · {len(jobs)} this week · {fresh} fresh · {len(pending)-before} queued · {jobs.filtered} outside week · {jobs.undated} undated · {jobs.closed} closed · {errs} incomplete details · {jobs.errors} search errors")
             print(stats[-1],flush=True)
     clock=utcnow()
     def rank(row):
