@@ -1,0 +1,128 @@
+{
+  "Angard": {
+    "errors": 0,
+    "jobs": {
+      "065c400a9c7570f1f2": {
+        "hash": "20267df98fc42674ef2d",
+        "miss": 0
+      },
+      "37beb2b6e64eaa4156": {
+        "hash": "c41ff50d347f5ba4cd0c",
+        "miss": 0
+      },
+      "40fce934c3b013ec8e": {
+        "hash": "a40e7b2922b2c5d70245",
+        "miss": 0
+      },
+      "5378ce62fe47e8e87b": {
+        "hash": "0d761cc7207889110d22",
+        "miss": 0
+      },
+      "9182faa47b201a08b7": {
+        "hash": "80ab924d5808f03a1e4b",
+        "miss": 0
+      }
+    }
+  },
+  "Asda": {
+    "errors": 0,
+    "jobs": {}
+  },
+  "Culina": {
+    "errors": 0,
+    "jobs": {
+      "744000165003139": {
+        "hash": "1a72e8b7ac5d507a3a99",
+        "miss": 0
+      },
+      "744000165007834": {
+        "hash": "7c9840905f03f078b502",
+        "miss": 0
+      }
+    }
+  },
+  "DPD": {
+    "errors": 0,
+    "jobs": {
+      "744000162494724": {
+        "hash": "ba171575ade21be2ad26",
+        "miss": 0
+      },
+      "744000162495719": {
+        "hash": "2fc2f729bd9ed81567e6",
+        "miss": 0
+      },
+      "744000166655003": {
+        "hash": "eca6a921f937073da469",
+        "miss": 0
+      },
+      "744000167898539": {
+        "hash": "4e195bf59b7ab61d194c",
+        "miss": 0
+      }
+    }
+  },
+  "GXO": {
+    "errors": 0,
+    "jobs": {
+      "94b46da64928feb1c7": {
+        "hash": "f190153747a9d45dc3d8",
+        "miss": 0
+      }
+    }
+  },
+  "Lidl": {
+    "errors": 0,
+    "jobs": {}
+  },
+  "Royal Mail": {
+    "errors": 0,
+    "jobs": {
+      "2610852dd01cd77813": {
+        "hash": "7e03e79a60a67b0f7b76",
+        "miss": 0
+      }
+    }
+  },
+  "Staffline": {
+    "errors": 0,
+    "jobs": {
+      "76544": {
+        "hash": "33d5050e679fa083f28b",
+        "miss": 0
+      },
+      "76855": {
+        "hash": "a4cc4e5640d07238d929",
+        "miss": 0
+      },
+      "76974": {
+        "hash": "88894a5581cac0aad91e",
+        "miss": 0
+      },
+      "77016": {
+        "hash": "6cf805a56246236f6f49",
+        "miss": 0
+      },
+      "77017": {
+        "hash": "3193ced92d84dbadfa27",
+        "miss": 0
+      },
+      "77020": {
+        "hash": "188109e1e3b81675a4aa",
+        "miss": 0
+      },
+      "77021": {
+        "hash": "c77392f9030845c01250",
+        "miss": 0
+      },
+      "77192": {
+        "hash": "d888914e204eb5aa6962",
+        "miss": 0
+      }
+    }
+  },
+  "Sysco": {
+    "errors": 0,
+    "jobs": {}
+  }
+}
