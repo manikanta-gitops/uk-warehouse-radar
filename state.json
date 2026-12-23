@@ -1,4 +1,8 @@
 {
+  "Accept Recruitment": {
+    "errors": 0,
+    "jobs": {}
+  },
   "Angard": {
     "errors": 0,
     "jobs": {
@@ -26,6 +30,10 @@
   },
   "Asda": {
     "errors": 0,
+    "jobs": {}
+  },
+  "Blue Arrow": {
+    "errors": 1,
     "jobs": {}
   },
   "Culina": {
@@ -62,6 +70,14 @@
       }
     }
   },
+  "Essential Recruitment": {
+    "errors": 0,
+    "jobs": {}
+  },
+  "Frasers Group": {
+    "errors": 0,
+    "jobs": {}
+  },
   "GXO": {
     "errors": 0,
     "jobs": {
@@ -75,6 +91,10 @@
     "errors": 0,
     "jobs": {}
   },
+  "Pertemps": {
+    "errors": 0,
+    "jobs": {}
+  },
   "Royal Mail": {
     "errors": 0,
     "jobs": {
@@ -83,6 +103,10 @@
         "miss": 0
       }
     }
+  },
+  "Siamo": {
+    "errors": 1,
+    "jobs": {}
   },
   "Staffline": {
     "errors": 0,
@@ -122,10 +146,18 @@
       "77192": {
         "hash": "d888914e204eb5aa6962",
         "miss": 0
+      },
+      "77252": {
+        "hash": "df78ce1f2805fdf45410",
+        "miss": 0
       }
     }
   },
   "Sysco": {
+    "errors": 0,
+    "jobs": {}
+  },
+  "The Best Connection": {
     "errors": 0,
     "jobs": {}
   }
