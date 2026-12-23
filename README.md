@@ -31,7 +31,8 @@ GitHub can delay or skip scheduled runs. Each execution consumes runner time. A 
 | DPD, Culina, Sysco GB, Frasers Group | SmartRecruiters active listings, paginated, UK town and title filters. Two successful missing scans followed by a return cause an alert if still within the freshness window. |
 | Staffline | First results page for Leicester, Coventry, Rugby, Hinckley, Coalville, Lutterworth, Nuneaton and Daventry. A city may be a transport pickup point. |
 | Angard, Royal Mail, GXO, Lidl, Asda, Accept Recruitment, Essential Recruitment | Public sitemap leads. URLs must include both job and location terms. Listings can be stale or missed when URL formats change. |
-| The Best Connection, Pertemps, Blue Arrow | First public results page for Leicester, Coventry, Rugby and Hinckley. Pages without readable cards or a clear empty result are flagged as errors. |
+| The Best Connection, Pertemps | First public results page for Leicester, Coventry, Rugby and Hinckley. Pages without readable cards or a clear empty result are flagged as errors. |
+| Blue Arrow | Warehouse operative category, filtered by town. |
 | Siamo | First UK listings page filtered to local towns and roles. |
 | Reed | Optional REED_API_KEY from https://www.reed.co.uk/developers/jobseeker |
 | Adzuna | Optional ADZUNA_APP_ID and ADZUNA_APP_KEY from https://developer.adzuna.com/ |

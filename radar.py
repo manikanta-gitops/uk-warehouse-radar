@@ -139,7 +139,7 @@ class Job:
     revision:str=""
     def enrich(self,raw):
         text=clean(raw)
-        rates=list(dict.fromkeys(re.findall(r"£\s?\d{1,3}(?:\.\d{1,2})?(?:\s*(?:-|–|to)\s*£?\d{1,3}(?:\.\d{1,2})?)?\s*(?:per\s*hour|p/?h\b|/\s*h(?:our|r)?\b|an hour|hourly)",text,re.I)))
+        rates=list(dict.fromkeys(re.findall(r"£\s?\d{1,3}(?:\.\d{1,2})?(?:\s*(?:-|–|to)\s*£?\d{1,3}(?:\.\d{1,2})?)?\s*(?:per\s*hour|p/?hr?\b|/\s*h(?:our|r)?\b|an hour|hourly)",text,re.I)))
         if rates: self.pay=" / ".join(rates[:3])+" · check premiums"
         elif not self.pay:
             annual=re.search(r"£\d{2},\d{3}(?:\.\d{2})?",text)
@@ -207,8 +207,8 @@ def sitemap(name):
 AGENCIES = {
     "The Best Connection": "https://thebestconnection.co.uk/jobs/?location={city}",
     "Pertemps": "https://www.pertemps.co.uk/jobs/warehouse-operative-jobs-in-{lower}/",
-    "Blue Arrow": "https://www.bluearrow.co.uk/jobs/?location={city}",
-    "Siamo": "https://www.siamogroup.com/jobs/",
+    "Blue Arrow": "https://www.bluearrow.co.uk/jobs/warehouse-operative/",
+    "Siamo": "https://jobs.siamogroup.com/",
 }
 LOCATIONS = ["Leicester","Coventry","Rugby","Hinckley"]
 class Leads(list):
@@ -250,14 +250,14 @@ def agency_cards(name,city,raw):
                 yield title.replace("-"," ").removesuffix(" job"),town.replace("-"," "),"https://www.pertemps.co.uk"+path,""
     elif name=="Blue Arrow":
         for card in raw.split('class="xs-heading">')[1:]:
-            link=re.search(r'<a href="(/job/[^"?#]+/)">([^<]+)</a>',card)
+            link=re.search(r'<a href="(/job/[^"?#]+/)"[^>]*>([^<]+)</a>',card)
             if link:
                 address=clean(card.split("</ul>")[0])
                 town=re.search(r"\b(?:"+PLACES+r")\b",address,re.I)
                 yield clean(link[2]),town[0] if town else city+" search · verify worksite","https://www.bluearrow.co.uk"+link[1],""
 
 def agency(name):
-    pages=city_pages(name,AGENCIES[name],["UK"] if name=="Siamo" else LOCATIONS)
+    pages=city_pages(name,AGENCIES[name],["UK"] if name in ("Siamo","Blue Arrow") else LOCATIONS)
     found={}
     parsed=0
     for city,raw in pages:
