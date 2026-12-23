@@ -1,4 +1,5 @@
 """UK Warehouse Radar. Python 3.11+, standard library only."""
+import copy
 import concurrent.futures as cf
 import dataclasses as dc
 import datetime as dt
@@ -32,6 +33,53 @@ TOKEN = os.getenv("TELEGRAM_BOT_TOKEN","").strip()
 CHAT = os.getenv("TELEGRAM_CHAT_ID","").strip()
 NOW = lambda: dt.datetime.now(ZoneInfo("Europe/London")).strftime("%d %b %Y %H:%M %Z")
 API = "https://api.smartrecruiters.com/v1/companies/"
+UK = ZoneInfo("Europe/London")
+
+def utcnow():
+    return dt.datetime.now(dt.timezone.utc)
+
+def publication(raw):
+    """Keep day precision separate from an absolute time."""
+    raw = str(raw or "").strip()
+    try:
+        if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", raw):
+            return dt.datetime.strptime(raw, "%d/%m/%Y").date()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+            return dt.date.fromisoformat(raw)
+        stamp = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return stamp.astimezone(dt.timezone.utc) if stamp.tzinfo else stamp.date()
+    except (ValueError, OverflowError):
+        return None
+
+def freshness(j, now):
+    """Return sort key, display text and eligibility. Never use discovery as publication."""
+    stamp = publication(j.posted)
+    if stamp is None:
+        return (3, 0), "Posting time unknown", False
+    if isinstance(stamp, dt.datetime):
+        seconds = (now - stamp).total_seconds()
+        if seconds < 0:
+            return (3, 1), "Future timestamp · verify", False
+        for unit, length in (("day",86400), ("hour",3600), ("minute",60), ("second",1)):
+            if seconds >= length or length == 1:
+                n = int(seconds // length)
+                break
+        recent = seconds < 86400
+        display = f"Posted {n} {unit}{'' if n == 1 else 's'} ago"
+        return (0 if recent else 2, seconds), display, recent
+    days = (now.astimezone(UK).date() - stamp).days
+    if days < 0:
+        return (3,1), "Future date · verify", False
+    if days == 0:
+        return (1,0), "Posted today · time unknown", True
+    return (2, days*86400), f"Posted {stamp} · time unknown", False
+
+def published_on_page(raw):
+    for match in re.finditer(r'"datePosted"\s*:\s*"([^"]{1,45})"', raw, re.I):
+        if publication(match[1]) is not None:
+            return match[1]
+    return ""
+
 def clean(x):
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(x or ""))).split())
 
@@ -96,7 +144,7 @@ class Job:
     def message(self,source,event):
         return "\n".join(filter(None,[f"{event} • {source}",self.title[:140],self.place[:100],
             self.kind or "Hours type unknown",self.hours,self.pay or "Pay unconfirmed",
-            ("Published "+self.posted[:16].replace("T"," ")) if self.posted else "",
+            freshness(self,utcnow())[1],
             "Detected "+NOW(),self.link]))
 
 def board(name):
@@ -114,7 +162,7 @@ def board(name):
             if loc.get("country","gb").lower() not in ("gb","uk") or not matches(title,place):continue
             link="https://jobs.smartrecruiters.com/"+BOARDS[name]+"/"+ident
             found[ident]=Job(ident,title,place,link,(item.get("typeOfEmployment") or {}).get("label",""),
-                posted=item.get("releasedDate","")[:10],detail=base+"/"+ident,revision=item.get("jobAdId",""))
+                posted=item.get("releasedDate",""),detail=base+"/"+ident,revision=item.get("jobAdId",""))
         offset+=len(rows)
         if offset>=data["totalFound"]:break
         if offset>=1500:raise ValueError("pagination cap")
@@ -169,7 +217,7 @@ def broker(name):
                 if name=="Reed":
                     key,title,location,link,company,desc,posted=[r.get(k) for k in ("jobId","jobTitle","locationName","jobUrl","employerName","jobDescription","date")]
                 else:
-                    key,title,location,link,company,desc,posted=r["id"],r["title"],r["location"]["display_name"],r["redirect_url"],r["company"]["display_name"],r["description"],r["created"][:10]
+                    key,title,location,link,company,desc,posted=r["id"],r["title"],r["location"]["display_name"],r["redirect_url"],r["company"]["display_name"],r["description"],r["created"]
                 if not link or not link.startswith("https://") or not matches(clean(title),location or ""):continue
                 if "amazon" in (str(company)+" "+str(desc)).lower():continue
                 jobs[str(key)]=Job(str(key),clean(title)+" · "+clean(company),location,link,posted=posted or "").enrich(desc)
@@ -189,6 +237,7 @@ def detail(name,j):
             sections=json.loads(raw)["jobAd"]["sections"]
             raw=" ".join((sections.get(k) or {}).get("text","") for k in ("jobDescription","companyDescription","additionalInformation"))
         else:
+            j.posted=published_on_page(raw) or j.posted
             expiry=re.search(r'"validThrough"\s*:\s*"(\d{4}-\d\d-\d\d)',raw)
             if expiry and expiry[1]<dt.datetime.now(ZoneInfo("Europe/London")).date().isoformat():
                 return None,0
@@ -245,7 +294,7 @@ def main(mode):
         print("Set TELEGRAM_CHAT_ID and TELEGRAM_BOT_TOKEN in Actions secrets.")
         return 1
     state=json.loads(ROOT.read_text()) if ROOT.exists() else {}
-    stats=[]; report=[]; failures=0
+    stats=[]; report=[]; pending=[]; failures=0
     def save():
         if live:
             tmp=ROOT.with_suffix(".tmp")
@@ -267,27 +316,47 @@ def main(mode):
                     cache["errors"]=min(3,cache["errors"]+1)
                     save()
                 continue
-            def deliver(j,event):
-                if live:
-                    tell(j.message(name,event))
-                    time.sleep(1.05)
-            try:
-                if live and cache["errors"]>=3:tell("Recovered • "+name)
-                cache["errors"]=0
-                jobs.sort(key=lambda j:("part" not in (j.kind+j.title).lower(),j.title))
-                count=update(cache["jobs"],jobs,deliver,not errs,name in BOARDS)
-                stats.append(f"{name} — {len(jobs)} matches, {count} " + ("alerts" if live else "prospective alerts")+(f", {errs} incomplete details" if errs else ""))
-                print(stats[-1],flush=True)
-                for j in jobs:
-                    report.append((name,j))
-                    print(j.message(name,"MATCH"),flush=True)
-            finally:save()
+            if live and cache["errors"]>=3:tell("Recovered • "+name)
+            cache["errors"]=0
+            planned=copy.deepcopy(cache["jobs"])
+            events=[]
+            update(planned,jobs,lambda j,e:events.append((j,e)),not errs,name in BOARDS)
+            # Do not acknowledge queued notifications until Telegram accepts them.
+            for j,event in events:
+                if not freshness(j,utcnow())[2]:
+                    planned.pop(j.key,None)
+                    continue
+                pending.append((name,j,event,planned.pop(j.key)))
+            for j,_ in events:
+                if j.key in cache["jobs"]:
+                    planned[j.key]=cache["jobs"][j.key]
+            cache["jobs"]=planned
+            report.extend((name,j) for j in jobs)
+            stats.append(f"{name} — {len(jobs)} matches"+(f", {errs} incomplete details" if errs else ""))
+            print(stats[-1],flush=True)
+    clock=utcnow()
+    def rank(row):
+        return freshness(row[1],clock)[0],row[0],row[1].key
+    count=0
+    try:
+        for name,j,event,record in sorted(pending,key=rank):
+            if not freshness(j,utcnow())[2]:
+                continue
+            if live:
+                tell(j.message(name,event))
+            state[name]["jobs"][j.key]=record
+            count+=1
+            print(j.message(name,event),flush=True)
+            if live:time.sleep(1.05)
+    finally:
+        save()
+    stats.append(f"{count} alerts "+("sent" if live else "eligible in preview"))
     def cell(t):return html.escape(str(t)).replace("|","/").replace("\n"," ").replace("[","(").replace("]",")")
     rows=["# UK Warehouse Radar","",NOW()+" · "+mode,"","## Feed checks",""]+["- "+x for x in sorted(stats)]
-    rows+=["","## Matching leads","", "| Source | Vacancy | Location | Contract and hours | Pay evidence |","|---|---|---|---|---|"]
-    for name,j in sorted(report,key=lambda p:("part" not in (p[1].kind+p[1].title).lower(),p[0])):
+    rows+=["","## Matching leads","", "| Posted | Source | Vacancy | Location | Contract and hours | Pay evidence |","|---|---|---|---|---|---|"]
+    for name,j in sorted(report,key=rank):
         link=url.quote(j.link,safe=":/?&%=-._~")
-        rows.append(f"| {name} | [{cell(j.title)}]({link}) | {cell(j.place)} | {cell((j.kind+' '+j.hours).strip()) or 'Check listing'} | {cell(j.pay) or 'Check listing'} |")
+        rows.append(f"| {freshness(j,clock)[1]} | {name} | [{cell(j.title)}]({link}) | {cell(j.place)} | {cell((j.kind+' '+j.hours).strip()) or 'Check listing'} | {cell(j.pay) or 'Check listing'} |")
     rows+=["","Confirm availability and any premium conditions on the employer page. City searches can include transport to other towns."]
     pathlib.Path("results.md").write_text("\n".join(rows)+"\n")
     return int(failures==len(src))

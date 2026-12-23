@@ -69,7 +69,36 @@ class Tests(unittest.TestCase):
             before=os.getcwd()
             try:
                 os.chdir(folder)
-                with patch.object(r,"sources",return_value={"DPD":lambda name:[self.job()]}),patch.object(r,"TOKEN","dummy"),patch.object(r,"CHAT","42"),patch.object(r,"tell") as send,patch.object(r.time,"sleep"):
+                with patch.object(r,"sources",return_value={"DPD":lambda name:[r.dc.replace(self.job(),posted=r.utcnow().isoformat())]}),patch.object(r,"TOKEN","dummy"),patch.object(r,"CHAT","42"),patch.object(r,"tell") as send,patch.object(r.time,"sleep"):
                     r.main("preview");self.assertFalse(r.ROOT.exists())
                     r.main("monitor");r.main("monitor");self.assertEqual(send.call_count,1)
             finally:os.chdir(before)
+
+class Freshness(unittest.TestCase):
+    now=r.dt.datetime.fromisoformat("2026-12-23T09:00:00+00:00")
+    def check(self,value):
+        return r.freshness(r.Job("a","Picker","Leicester","",posted=value),self.now)
+    def test_order(self):
+        ages=[self.check((self.now-r.dt.timedelta(seconds=n)).isoformat()) for n in (5,120,7200,86400)]
+        self.assertEqual(ages,sorted(ages))
+        self.assertEqual([a[1] for a in ages],["Posted 5 seconds ago","Posted 2 minutes ago","Posted 2 hours ago","Posted 1 day ago"])
+    def test_window(self):
+        self.assertTrue(self.check("2026-12-22T09:00:01Z")[2])
+        for v in ["2026-12-22T09:00:00Z","bad","","2026-12-23T10:00:00Z","22/12/2026"]:
+            self.assertFalse(self.check(v)[2])
+    def test_dates(self):
+        self.assertEqual(self.check("23/12/2026")[1],"Posted today · time unknown")
+        self.assertEqual(self.check("2026-12-23T09:59:59+01:00")[1],"Posted 1 second ago")
+        self.assertEqual(r.published_on_page('{"datePosted":"2026-12-23"}'),"2026-12-23")
+    def test_cross_source_delivery(self):
+        import tempfile,os
+        def jobs(name):
+            return [r.Job(name,"Picker","Leicester","",posted={"A":"2026-12-23T02:00Z","B":"2026-12-23T08:59Z","C":"","D":"2026-12-01"}[name])]
+        with tempfile.TemporaryDirectory() as folder:
+            old=os.getcwd()
+            try:
+                os.chdir(folder)
+                with patch.object(r,"sources",return_value=dict.fromkeys("ABCD",jobs)),patch.object(r,"utcnow",return_value=self.now),patch.object(r,"TOKEN","dummy"),patch.object(r,"CHAT","42"),patch.object(r,"tell") as send,patch.object(r.time,"sleep"):
+                    r.main("monitor");r.main("monitor")
+                    self.assertEqual([c.args[0].splitlines()[0] for c in send.call_args_list],["NEW • B","NEW • A"])
+            finally:os.chdir(old)
