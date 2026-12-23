@@ -1,0 +1,54 @@
+name: UK Warehouse Radar
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview has no side effects. Test sends a single message. Monitor saves history.
+        type: choice
+        options: [preview, test, monitor]
+        default: preview
+        required: true
+  schedule:
+    - cron: '3,33 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: warehouse-radar
+  cancel-in-progress: false
+jobs:
+  scan:
+    if: github.event_name == 'workflow_dispatch' || vars.JOBS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      MODE: ${{ inputs.mode || 'monitor' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Check code
+        run: python3 -m unittest -q test_radar
+      - name: Run radar
+        id: radar
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REED_API_KEY: ${{ secrets.REED_API_KEY }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+        run: python3 radar.py "$MODE"
+      - name: Results
+        if: always()
+        run: |
+          if test -f results.md; then cat results.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Save delivery history
+        if: always() && env.MODE == 'monitor' && steps.radar.outcome != 'skipped'
+        run: |
+          test -f state.json || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update UK warehouse alert history"
+            git push origin "HEAD:${{ github.event.repository.default_branch }}"
+          fi
