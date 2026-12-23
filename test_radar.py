@@ -102,3 +102,26 @@ class Freshness(unittest.TestCase):
                     r.main("monitor");r.main("monitor")
                     self.assertEqual([c.args[0].splitlines()[0] for c in send.call_args_list],["NEW • B","NEW • A"])
             finally:os.chdir(old)
+
+class Availability(unittest.TestCase):
+    now=r.dt.datetime.fromisoformat("2026-12-23T09:00:00+00:00")
+    def test_week(self):
+        for value in ["2026-12-16T09:00:00Z","16/12/2026","2026-12-22"]:
+            self.assertTrue(r.within_week(value,self.now))
+        for value in ["2026-12-16T08:59:59Z","15/12/2026","","2026-12-24"]:
+            self.assertFalse(r.within_week(value,self.now))
+    def test_closed(self):
+        for text in ["Position has been filled","Applications are now closed","No longer accepting applications","This job has expired","Vacancy withdrawn"]:
+            self.assertTrue(r.closed(text))
+        self.assertFalse(r.closed("We may close early once the role is filled by a candidate"))
+    def test_deadline(self):
+        self.assertTrue(r.expired("2026-12-23T08:59:00Z",self.now))
+        self.assertFalse(r.expired("2026-12-23",self.now))
+    def test_unavailable(self):
+        j=r.Job("a","Picker","Rugby","",detail="https://example.org")
+        for code,error in [(404,0),(410,0),(503,1)]:
+            with patch("radar.get",side_effect=r.http.HTTPError(j.detail,code,"",{},None)):
+                self.assertEqual(r.detail("GXO",j),(None,error))
+    def test_status(self):
+        with patch("radar.get",return_value='{"status":"FILLED"}'):
+            self.assertEqual(r.detail("DPD",r.Job("a","Warehouse","Rugby","",detail="x")),(None,0))

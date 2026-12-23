@@ -220,6 +220,7 @@ def broker(name):
                     key,title,location,link,company,desc,posted=r["id"],r["title"],r["location"]["display_name"],r["redirect_url"],r["company"]["display_name"],r["description"],r["created"]
                 if not link or not link.startswith("https://") or not matches(clean(title),location or ""):continue
                 if "amazon" in (str(company)+" "+str(desc)).lower():continue
+                if closed(desc) or expired(r.get("expirationDate"),utcnow()):continue
                 jobs[str(key)]=Job(str(key),clean(title)+" · "+clean(company),location,link,posted=posted or "").enrich(desc)
     return list(jobs.values())
 
@@ -229,37 +230,65 @@ def sources():
     if os.getenv("ADZUNA_APP_ID") and os.getenv("ADZUNA_APP_KEY"):src["Adzuna"]=broker
     return src
 
+def within_week(raw, now):
+    stamp = publication(raw)
+    if isinstance(stamp, dt.datetime):
+        return dt.timedelta() <= now - stamp <= dt.timedelta(days=7)
+    return stamp is not None and 0 <= (now.astimezone(UK).date() - stamp).days <= 7
+
+def expired(raw, now):
+    stamp = publication(raw)
+    if isinstance(stamp, dt.datetime):
+        return stamp <= now
+    return stamp is not None and stamp < now.astimezone(UK).date()
+
+def closed(text):
+    text=re.sub(r"\b(?:until|once|when|if) (?:the |this )?(?:role|job|position|vacancy) is filled\b","",clean(text),flags=re.I)
+    return bool(re.search(
+        r"\b(?:(?:job|role|vacancy|opening|position|posting|advert|listing|applications?) "
+        r"(?:(?:is|are|was|has|have) )?(?:(?:now|already|been) )*"
+        r"(?:closed|filled|removed|withdrawn|expired|no longer (?:available|open|active))"
+        r"|no longer (?:accepting|taking) applications|applications? (?:are )?no longer (?:being )?accepted"
+        r"|all (?:positions|vacancies|shifts) (?:are|have been) filled)\b", clean(text), re.I))
+
+
 def detail(name,j):
     if not j.detail:return j,0
     try:
         raw=get(j.detail)
         if name in BOARDS:
-            sections=json.loads(raw)["jobAd"]["sections"]
+            payload=json.loads(raw)
+            if (str(payload.get("status","")).lower() in {"closed","filled","expired","withdrawn","inactive"}
+                    or payload.get("active") is False or expired(payload.get("validThrough"),utcnow())):
+                return None,0
+            sections=payload["jobAd"]["sections"]
             raw=" ".join((sections.get(k) or {}).get("text","") for k in ("jobDescription","companyDescription","additionalInformation"))
         else:
             j.posted=published_on_page(raw) or j.posted
-            expiry=re.search(r'"validThrough"\s*:\s*"(\d{4}-\d\d-\d\d)',raw)
-            if expiry and expiry[1]<dt.datetime.now(ZoneInfo("Europe/London")).date().isoformat():
+            expiry=re.search(r'"validThrough"\s*:\s*"([^"]{1,45})',raw)
+            if expiry and expired(expiry[1],utcnow()):
                 return None,0
             raw=re.sub(r"(?is)<(style|script).*?</\1>"," ",raw)
             raw=re.split("similar jobs|related jobs|recommended jobs",raw,flags=re.I)[0]
             body=clean(raw)
-            if re.search(r"this (?:job|vacancy|position) (?:is no longer available|has (?:been filled|expired|closed))",body,re.I):
-                return None,0
             if name=="Staffline":
                 j.pay=""
                 if "free transport" in body.lower() and "transport" not in j.title.lower():
                     j.title+=" · free transport mentioned"
+        if closed(raw):return None,0
         j.enrich(raw)
         return j,0
+    except http.HTTPError as exc:
+        return None,0 if exc.code in (404,410) else 1
     except Exception:
-        return j,1
+        return None,1
 
 def scan(name,fn):
     jobs=fn(name)
     with cf.ThreadPoolExecutor(2) as pool:
         results=list(pool.map(lambda j: detail(name,j),jobs))
-    return [j for j,_ in results if j],sum(e for _,e in results)
+    now=utcnow()
+    return [j for j,_ in results if j and within_week(j.posted,now)],sum(e for _,e in results)
 
 def digest(j):
     return hashlib.sha256(json.dumps([j.title,j.place,j.kind,j.pay,j.hours,j.revision],ensure_ascii=False).encode()).hexdigest()[:20]
@@ -353,7 +382,7 @@ def main(mode):
     stats.append(f"{count} alerts "+("sent" if live else "eligible in preview"))
     def cell(t):return html.escape(str(t)).replace("|","/").replace("\n"," ").replace("[","(").replace("]",")")
     rows=["# UK Warehouse Radar","",NOW()+" · "+mode,"","## Feed checks",""]+["- "+x for x in sorted(stats)]
-    rows+=["","## Matching leads","", "| Posted | Source | Vacancy | Location | Contract and hours | Pay evidence |","|---|---|---|---|---|---|"]
+    rows+=["","## Matching leads from the past week","", "| Posted | Source | Vacancy | Location | Contract and hours | Pay evidence |","|---|---|---|---|---|---|"]
     for name,j in sorted(report,key=rank):
         link=url.quote(j.link,safe=":/?&%=-._~")
         rows.append(f"| {freshness(j,clock)[1]} | {name} | [{cell(j.title)}]({link}) | {cell(j.place)} | {cell((j.kind+' '+j.hours).strip()) or 'Check listing'} | {cell(j.pay) or 'Check listing'} |")
