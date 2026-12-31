@@ -75,7 +75,7 @@
     }
   },
   "Essential Recruitment": {
-    "errors": 0,
+    "errors": 1,
     "jobs": {}
   },
   "Frasers Group": {
@@ -109,7 +109,7 @@
     }
   },
   "Siamo": {
-    "errors": 0,
+    "errors": 1,
     "jobs": {}
   },
   "Staffline": {
@@ -166,6 +166,22 @@
     "jobs": {
       "682c80bb1029c45717": {
         "hash": "58ce05839ebcd1fe2523",
+        "miss": 0
+      },
+      "818f1d1e2392b83b19": {
+        "hash": "c095766e7e7b988f5243",
+        "miss": 0
+      },
+      "965fb279e428809272": {
+        "hash": "c98ea2aa14715065feb1",
+        "miss": 0
+      },
+      "e992696c50838786b3": {
+        "hash": "90f355be39d70ac22633",
+        "miss": 0
+      },
+      "f4b54358408cb4223f": {
+        "hash": "1078b053d205f4a29755",
         "miss": 0
       }
     }
